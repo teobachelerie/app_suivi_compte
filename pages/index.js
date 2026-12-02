@@ -232,7 +232,7 @@ function ExpensesApp({ session }) {
       if (Array.isArray(saved)) ids = saved.filter((id) => accounts.some((a) => a.id === id));
     } catch {}
     if (ids.length === 0) {
-      ids = accounts.filter((a) => LEGACY_CORE_NAMES.includes(a.name)).map((a) => a.id);
+      ids = accounts.filter((a) => LEGACY_CORE_NAMES.some((n) => n.toLowerCase() === a.name.toLowerCase())).map((a) => a.id); // « Compte Courant » compte aussi
       if (ids.length === 0) ids = accounts.slice(0, 2).map((a) => a.id); // filet de sécurité si les noms ont déjà divergé
     }
     try { window.localStorage.setItem("expenses-core-account-ids", JSON.stringify(ids)); } catch {} // utile tant que la migration 019 n'est pas passée
@@ -862,6 +862,13 @@ function ExpensesApp({ session }) {
   // Déplace un compte entre les cartes de l'accueil (principaux) et l'épargne. L'effet qui lit
   // is_core recalcule coreAccountIds à partir de la nouvelle liste.
   async function updateAccountCoreHandler(id, isCore) {
+    // Sans la migration 019, le choix ne vit que sur cet appareil (localStorage), comme avant.
+    if (!accounts.some((a) => "is_core" in a)) {
+      const ids = isCore ? [...new Set([...coreAccountIdsRef.current, id])] : coreAccountIdsRef.current.filter((x) => x !== id);
+      try { window.localStorage.setItem("expenses-core-account-ids", JSON.stringify(ids)); } catch {}
+      setCoreAccountIds(ids);
+      return;
+    }
     setAccounts((prev) => prev.map((a) => (a.id === id ? { ...a, is_core: isCore } : a)));
     try { await api(`/api/accounts/${id}`, { method: "PATCH", body: { isCore } }); } catch (e) { setError(e.message); }
   }
