@@ -1,5 +1,5 @@
 import { getUserId } from "../../../lib/db";
-import { updateAccountBank, updateAccountCore } from "../../../lib/meta";
+import { updateAccountBank, updateAccountCore, updateAccountArchived } from "../../../lib/meta";
 
 export default async function handler(req, res) {
   const userId = await getUserId(req);
@@ -7,10 +7,11 @@ export default async function handler(req, res) {
   const { id } = req.query;
   try {
     if (req.method === "PATCH") {
-      const { bankId, isCore } = req.body || {};
+      const { bankId, isCore, archived } = req.body || {};
       // Chaque champ est facultatif : seuls ceux présents dans la requête sont modifiés.
       if (bankId !== undefined) await updateAccountBank(userId, id, bankId);
       if (isCore !== undefined) await updateAccountCore(userId, id, isCore);
+      if (archived !== undefined) await updateAccountArchived(userId, id, archived);
       return res.status(200).json({ ok: true });
     }
     res.setHeader("Allow", ["PATCH"]);

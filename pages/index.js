@@ -283,6 +283,7 @@ function ExpensesApp({ session }) {
   const [showTrImport, setShowTrImport] = useState(false);
   // Placements importés (positions avec cours à jour) : { ready, positions, trades, importedIds }.
   const [investments, setInvestments] = useState(null);
+  const [archivedAccounts, setArchivedAccounts] = useState([]); // comptes fermés (Réglages › Archives)
   // Un écran secondaire (simulateur, objectifs, abonnements, livret) s'ouvre en haut de page : sans
   // ça il héritait du défilement de l'accueil et sa flèche de retour chevauchait le contenu. En
   // revenant, l'accueil retrouve la position qu'on avait quittée. Changer d'onglet remonte en haut.
@@ -338,6 +339,7 @@ function ExpensesApp({ session }) {
       setTransactions(pendingDeleteRef.current ? txs.filter((t) => t.id !== pendingDeleteRef.current.tx.id) : txs);
       setCategories(meta.categories);
       setAccounts(meta.accounts);
+      setArchivedAccounts(meta.archivedAccounts || []);
       const coreIds = coreAccountIdsRef.current;
       const core = meta.accounts.filter((a) => coreIds.includes(a.id));
       setFilterAccount((prev) => (meta.accounts.some((a) => a.name === prev) || prev === "Tous" ? prev : (core[0]?.name || meta.accounts[0]?.name || "Tous")));
@@ -840,11 +842,24 @@ function ExpensesApp({ session }) {
       await loadAll({ silent: true }); // récupère l'id assigné à la nouvelle catégorie
     } catch (e) { setError(e.message); }
   }
-  async function deleteAccount(id) {
-    const next = accounts.filter((a) => a.id !== id);
-    setAccounts(next);
-    try { await saveOptions("Compte", next); } catch (e) { setError(e.message); }
+  // Archiver = fermer un compte sans rien effacer : il quitte l'accueil et les choix, ses opérations
+  // restent dans l'historique, et il se réactive depuis Réglages › Archives.
+  async function archiveAccount(id, archived = true) {
+    const acc = accounts.find((a) => a.id === id) || archivedAccounts.find((a) => a.id === id);
+    if (archived) {
+      setAccounts((prev) => prev.filter((a) => a.id !== id));
+      if (acc) setArchivedAccounts((prev) => [...prev, acc]);
+      if (acc && filterAccount === acc.name) setFilterAccount("Tous");
+    } else {
+      setArchivedAccounts((prev) => prev.filter((a) => a.id !== id));
+      if (acc) setAccounts((prev) => [...prev, acc]);
+    }
+    try {
+      await api(`/api/accounts/${id}`, { method: "PATCH", body: { archived } });
+    } catch (e) { setError(e.message); }
+    await loadAll({ silent: true });
   }
+  const deleteAccount = (id) => archiveAccount(id, true);
   async function renameAccount(id, newName) {
     const old = accounts.find((a) => a.id === id);
     const next = accounts.map((a) => (a.id === id ? { ...a, name: newName } : a));
@@ -975,6 +990,12 @@ function ExpensesApp({ session }) {
               <span style={{ color: "var(--text-tertiary)", font: "var(--text-caption-font)" }}>{positionsByAccount.has(savingsDetailAccount) ? "VALEUR ACTUELLE" : "SOLDE ACTUEL"}</span>
               <Amount value={fmtEUR(savingsBalance + latentGain(savingsDetailAccount))} size="xl" />
             </Card>
+            {archivedAccounts.some((a) => a.name === savingsDetailAccount) ? (
+              <Card padding="md" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <span style={{ font: "400 14px var(--font-core)", color: "var(--text-secondary)" }}>Compte archivé : il n'apparaît plus dans l'app.</span>
+                <Button size="sm" variant="secondary" onClick={() => { const a = archivedAccounts.find((x) => x.name === savingsDetailAccount); if (a) archiveAccount(a.id, false); }}>Réactiver</Button>
+              </Card>
+            ) : null}
             {positionsByAccount.has(savingsDetailAccount) ? (
               <PositionsCard positions={positionsByAccount.get(savingsDetailAccount)} cash={savingsBalance - positionsByAccount.get(savingsDetailAccount).reduce((s, p) => s + p.cost, 0)} />
             ) : null}
@@ -1261,6 +1282,7 @@ function ExpensesApp({ session }) {
             onDeleteCategory={deleteCategory} onAddCategory={addCategory} onRenameCategory={renameCategory}
             newCatName={newCatName} setNewCatName={setNewCatName}
             onAddAccount={addAccount} onDeleteAccount={deleteAccount} onRenameAccount={renameAccount} onChangeAccountBank={updateAccountBankHandler} onChangeAccountCore={updateAccountCoreHandler} onOpenTradeRepublicImport={() => setShowTrImport(true)}
+            archivedAccounts={archivedAccounts} onArchiveAccount={archiveAccount} onOpenAccount={(name) => setSavingsDetailAccount(name)} balanceOf={accountBalance}
             newAccName={newAccName} setNewAccName={setNewAccName}
             themeMode={themeMode} onToggleTheme={toggleThemeMode}
             defaultPayment={defaultPayment} defaultAccount={defaultAccount}

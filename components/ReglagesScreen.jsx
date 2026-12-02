@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Sun, Moon, ChevronRight, LogOut, Key, Trash2, Copy, Check, Download, Upload, Tag, FileDown, Wallet, Zap, User, SlidersHorizontal, Award, X, GraduationCap, TrendingUp } from "lucide-react";
+import { Sun, Moon, ChevronRight, LogOut, Key, Trash2, Copy, Check, Download, Upload, Tag, FileDown, Wallet, Zap, User, SlidersHorizontal, Award, X, GraduationCap, TrendingUp, Archive, ArchiveRestore } from "lucide-react";
 import { Card, Divider, Switch } from "./ui/Primitives";
 import { ListRow, ManagedRow, AddRow } from "./ui/ListRow";
 import { BottomSheet, useSheetClose } from "./ui/BottomSheet";
@@ -62,11 +62,13 @@ function SheetCancel({ disabled }) {
   return <Button variant="ghost" block disabled={disabled} onClick={() => close?.()}>Annuler</Button>;
 }
 
-function ConfirmButtons({ confirmLabel, onConfirm }) {
+// `archive` : action réversible (archiver un compte), donc bouton encre et non rouge de suppression.
+function ConfirmButtons({ confirmLabel, onConfirm, archive = false }) {
   const close = useSheetClose();
+  const Icon = archive ? Archive : Trash2;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
-      <Button variant="danger" block onClick={() => { onConfirm(); close?.(); }}><Trash2 size={18} aria-hidden="true" /> {confirmLabel}</Button>
+      <Button variant={archive ? "primary" : "danger"} block onClick={() => { onConfirm(); close?.(); }}><Icon size={18} aria-hidden="true" /> {confirmLabel}</Button>
       <SheetCancel />
     </div>
   );
@@ -244,6 +246,9 @@ function ToggleRow({ Icon, label, checked, onChange }) {
   );
 }
 
+// Un compte n'est jamais supprimé : il est archivé (historique conservé, retrouvable dans Archives).
+const ARCHIVE_ACTION = { Icon: Archive, label: "Archiver" };
+
 function MenuRow({ Icon, title, subtitle, onClick, mkRef }) {
   return (
     <ListRow
@@ -260,6 +265,7 @@ function MenuRow({ Icon, title, subtitle, onClick, mkRef }) {
 export function ReglagesScreen(props) {
   const {
     categories, coreAccounts, savingsAccounts, accountNames, onChangeAccountCore, onOpenTradeRepublicImport,
+    archivedAccounts = [], onArchiveAccount, onOpenAccount, balanceOf,
     onDeleteCategory, onAddCategory, onRenameCategory, newCatName, setNewCatName,
     onAddAccount, onDeleteAccount, onRenameAccount, onChangeAccountBank, newAccName, setNewAccName,
     themeMode, onToggleTheme,
@@ -414,6 +420,7 @@ export function ReglagesScreen(props) {
                     onClick={() => setBankSheetFor(a)}
                     onRename={(newName) => onRenameAccount(a.id, newName)}
                     onDelete={() => setPendingDelete({ kind: "compte", id: a.id, name: a.name })}
+                    deleteAs={ARCHIVE_ACTION}
                   />
                 ))}
                 {canAddAccount
@@ -435,6 +442,7 @@ export function ReglagesScreen(props) {
                     onClick={() => setBankSheetFor(a)}
                     onRename={(newName) => onRenameAccount(a.id, newName)}
                     onDelete={() => setPendingDelete({ kind: "compte", id: a.id, name: a.name })}
+                    deleteAs={ARCHIVE_ACTION}
                   />
                 ))}
                 {canAddAccount
@@ -443,6 +451,41 @@ export function ReglagesScreen(props) {
               </Card>
             </div>
           </>
+        )}
+
+        {section === "Archives" && (
+          <div>
+            <span style={sectionLabelStyle}>COMPTES ARCHIVÉS</span>
+            <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 10 }}>
+              Comptes fermés : ils n'apparaissent plus dans l'app, mais leurs opérations restent dans ton historique. Touche un compte pour revoir ses mouvements.
+            </div>
+            {archivedAccounts.length === 0 ? (
+              <Card padding="md" style={{ fontSize: 15, color: "var(--text-secondary)" }}>Aucun compte archivé. Pour fermer un compte, touche l'icône d'archive à côté de lui dans Comptes.</Card>
+            ) : (
+              <Card padding="sm">
+                {archivedAccounts.map((a, i) => {
+                  const ops = transactions.filter((t) => t.compte === a.name || t.compteDestination === a.name).length;
+                  const balance = balanceOf ? balanceOf(a.name) : 0;
+                  return (
+                    <div key={a.id}>
+                      {i > 0 ? <Divider /> : null}
+                      <div className="fin-mrow">
+                        <span style={{ display: "inline-flex", flexShrink: 0, width: 44 }}><BankBadge bankId={a.bank_id} bankPresets={BANK_PRESETS} /></span>
+                        <button type="button" className="fin-mrow__main" onClick={() => onOpenAccount?.(a.name)}>
+                          <span className="fin-mrow__title">{a.name}</span>
+                          {/* Un solde final non nul signale un compte fermé sans virement de clôture. */}
+                          <span className="fin-mrow__sub">{ops} opération{ops > 1 ? "s" : ""} · solde final {new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(balance)}</span>
+                        </button>
+                        <button type="button" className="fin-mrow__icon" aria-label={`Réactiver ${a.name}`} onClick={() => onArchiveAccount?.(a.id, false)}>
+                          <ArchiveRestore size={17} color="var(--icon-secondary)" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </Card>
+            )}
+          </div>
         )}
 
         {section === "Catégories" && (
@@ -737,18 +780,19 @@ export function ReglagesScreen(props) {
 
         {pendingDelete && (
           <BottomSheet
-            title={`Supprimer « ${pendingDelete.name} » ?`}
+            title={pendingDelete.kind === "compte" ? `Archiver « ${pendingDelete.name} » ?` : `Supprimer « ${pendingDelete.name} » ?`}
             onClose={() => setPendingDelete(null)}
             footer={
               <ConfirmButtons
-                confirmLabel={`Supprimer ${pendingDelete.kind === "compte" ? "le compte" : "la catégorie"}`}
+                confirmLabel={pendingDelete.kind === "compte" ? "Archiver le compte" : "Supprimer la catégorie"}
+                archive={pendingDelete.kind === "compte"}
                 onConfirm={() => (pendingDelete.kind === "compte" ? onDeleteAccount(pendingDelete.id) : onDeleteCategory(pendingDelete.id))}
               />
             }
           >
             <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.5 }}>
               {pendingDelete.kind === "compte"
-                ? "Le compte disparaît de tes listes. Les raccourcis iOS qui l'utilisent par son nom ne le trouveront plus."
+                ? "Le compte disparaît de l'accueil et des choix. Ses opérations restent dans ton historique, et tu le retrouves dans Réglages › Archives, où tu peux le réactiver. Les raccourcis iOS qui l'utilisent par son nom ne le trouveront plus."
                 : "La catégorie disparaît de tes listes. Les raccourcis iOS qui l'utilisent par son nom ne la trouveront plus."}
             </p>
           </BottomSheet>
@@ -811,6 +855,8 @@ export function ReglagesScreen(props) {
         <MenuRow Icon={Zap} title="Raccourci iOS" onClick={() => setSection("Raccourci iOS")} mkRef={getMenuRef?.("Raccourci iOS")} />
         <Divider inset={0} />
         <MenuRow Icon={FileDown} title="Export" onClick={() => setSection("Export")} />
+        <Divider inset={0} />
+        <MenuRow Icon={Archive} title="Archives" subtitle={archivedAccounts.length ? `${archivedAccounts.length} compte${archivedAccounts.length > 1 ? "s" : ""} fermé${archivedAccounts.length > 1 ? "s" : ""}` : "Comptes fermés"} onClick={() => setSection("Archives")} />
         <Divider inset={0} />
         <MenuRow Icon={Award} title="Abonnement" subtitle={plan?.limits.label} onClick={() => setSection("Abonnement")} />
         <Divider inset={0} />

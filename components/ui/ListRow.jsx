@@ -40,7 +40,8 @@ export const ListRow = forwardRef(function ListRow({ Icon, iconImage, iconColor,
 // Ligne d'une liste gérable (comptes, catégories) : élément de tête (mini-carte, icône), nom,
 // sous-titre, puis crayon et corbeille. Le crayon passe le nom en champ texte sur place ; la
 // coche ou Entrée valide, Échap annule. Sans onClick, toucher la ligne lance aussi le renommage.
-export function ManagedRow({ leading, name, subtitle, onClick, onRename, onDelete, trailingExtra, indent = 0 }) {
+// `deleteAs` : variante du bouton de fin de ligne (ex. archiver un compte au lieu de supprimer).
+export function ManagedRow({ leading, name, subtitle, onClick, onRename, onDelete, trailingExtra, indent = 0, deleteAs = null }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(name);
   useEffect(() => { if (!editing) setValue(name); }, [name, editing]);
@@ -82,8 +83,8 @@ export function ManagedRow({ leading, name, subtitle, onClick, onRename, onDelet
       <button type="button" className="fin-mrow__icon" aria-label={`Renommer ${name}`} onClick={() => setEditing(true)}>
         <Pencil size={16} color="var(--text-tertiary)" />
       </button>
-      <button type="button" className="fin-mrow__icon" aria-label={`Supprimer ${name}`} onClick={onDelete}>
-        <Trash2 size={17} color="var(--red)" />
+      <button type="button" className="fin-mrow__icon" aria-label={`${deleteAs?.label || "Supprimer"} ${name}`} onClick={onDelete}>
+        {deleteAs ? <deleteAs.Icon size={17} color="var(--icon-secondary)" /> : <Trash2 size={17} color="var(--red)" />}
       </button>
     </div>
   );
