@@ -42,6 +42,8 @@ import { Tutorial } from "../components/Tutorial";
 import { Toast } from "../components/Toast";
 import { LoadingScreen } from "../components/LoadingScreen";
 import { BudgetSheet } from "../components/BudgetSheet";
+import { TradeRepublicImportScreen } from "../components/TradeRepublicImportScreen";
+import { PositionsCard } from "../components/PositionsCard";
 import { haptic } from "../lib/haptics";
 import { useAnimatedNumber } from "../lib/useAnimatedNumber";
 import { useIntroDone } from "../lib/intro";
@@ -278,10 +280,13 @@ function ExpensesApp({ session }) {
   const [plan, setPlan] = useState(null); // { tier, limits, stripeStatus, currentPeriodEnd } — null tant que pas chargé
   const [showGoals, setShowGoals] = useState(false);
   const [showSimulator, setShowSimulator] = useState(false);
+  const [showTrImport, setShowTrImport] = useState(false);
+  // Placements importés (positions avec cours à jour) : { ready, positions, trades, importedIds }.
+  const [investments, setInvestments] = useState(null);
   // Un écran secondaire (simulateur, objectifs, abonnements, livret) s'ouvre en haut de page : sans
   // ça il héritait du défilement de l'accueil et sa flèche de retour chevauchait le contenu. En
   // revenant, l'accueil retrouve la position qu'on avait quittée. Changer d'onglet remonte en haut.
-  const subScreen = showSimulator ? "pea" : showGoals ? "goals" : showSubscriptions ? "subs" : savingsDetailAccount ? `livret-${savingsDetailAccount}` : null;
+  const subScreen = showTrImport ? "tr-import" : showSimulator ? "pea" : showGoals ? "goals" : showSubscriptions ? "subs" : savingsDetailAccount ? `livret-${savingsDetailAccount}` : null;
   const scrollBeforeSubRef = useRef(0);
   const prevSubScreenRef = useRef(null);
   useEffect(() => {
@@ -342,6 +347,7 @@ function ExpensesApp({ session }) {
       api("/api/goals").then(setGoals).catch(() => {});
       api("/api/category-rules").then(setCategoryRules).catch(() => {});
       api("/api/budgets").then(setBudgets).catch(() => {});
+      api("/api/investments").then(setInvestments).catch(() => {});
       api("/api/billing/plan").then((p) => {
         setPlan(p);
         // Le serveur est la source de vérité : s'il confirme que l'onboarding a déjà été vu, on le
@@ -430,6 +436,15 @@ function ExpensesApp({ session }) {
   // sous-catégories (dont "Autre") le sont. Une catégorie historique (tier null) reste sélectionnable.
   const categoryNames = useMemo(() => categories.filter((c) => c.parent_id || !c.tier).map((c) => c.name), [categories]);
   const accountNames = useMemo(() => accounts.map((a) => a.name), [accounts]);
+  // Plus-value latente des titres d'un compte : le solde (somme des opérations) compte les titres à
+  // leur prix d'achat ; la valeur affichée y ajoute l'écart avec le cours du moment.
+  const positionsByAccount = useMemo(() => {
+    const map = new Map();
+    for (const p of investments?.positions || []) map.set(p.compte, [...(map.get(p.compte) || []), p]);
+    return map;
+  }, [investments]);
+  const latentGain = (acc) => (positionsByAccount.get(acc) || []).reduce((s, p) => s + p.gain, 0);
+
   function accountBalance(acc) {
     // Un virement interne ne change jamais le patrimoine total (l'argent reste "chez moi") — on
     // l'ignore simplement pour "Tous", ce qui revient exactement à compter -montant puis +montant.
@@ -844,6 +859,12 @@ function ExpensesApp({ session }) {
     setAccounts((prev) => prev.map((a) => (a.id === id ? { ...a, bank_id: bankId } : a)));
     try { await api(`/api/accounts/${id}`, { method: "PATCH", body: { bankId } }); } catch (e) { setError(e.message); }
   }
+  // Déplace un compte entre les cartes de l'accueil (principaux) et l'épargne. L'effet qui lit
+  // is_core recalcule coreAccountIds à partir de la nouvelle liste.
+  async function updateAccountCoreHandler(id, isCore) {
+    setAccounts((prev) => prev.map((a) => (a.id === id ? { ...a, is_core: isCore } : a)));
+    try { await api(`/api/accounts/${id}`, { method: "PATCH", body: { isCore } }); } catch (e) { setError(e.message); }
+  }
   // `core` : le compte rejoint les cartes de l'accueil (comptes principaux) au lieu de l'épargne.
   async function addAccount(nameArg, { core = false } = {}) {
     const name = (typeof nameArg === "string" ? nameArg : newAccName).trim();
@@ -932,13 +953,27 @@ function ExpensesApp({ session }) {
 
         {/* Chaque écran (onglet, sous-écran) entre en fondu avec une petite montée : plus d'affichage sec. */}
         <div key={screenKey} className={`fin-screen-enter fin-screen-enter--${screenMotion}`}>
-        {savingsDetailAccount ? (
+        {showTrImport ? (
+          <TradeRepublicImportScreen
+            onBack={() => setShowTrImport(false)}
+            accounts={accounts} categories={categories} coreAccounts={coreAccounts}
+            transactions={transactions} investments={investments}
+            onCreateAccount={(name) => addAccount(name)}
+            onImported={() => loadAll({ silent: true })}
+          />
+        ) : savingsDetailAccount ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
             <NavBar back title={savingsDetailAccount} onBack={() => setSavingsDetailAccount(null)} />
             <Card depth="raised-lg" padding="lg" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <span style={{ color: "var(--text-tertiary)", font: "var(--text-caption-font)" }}>SOLDE ACTUEL</span>
-              <Amount value={fmtEUR(savingsBalance)} size="xl" />
+              <span style={{ color: "var(--text-tertiary)", font: "var(--text-caption-font)" }}>{positionsByAccount.has(savingsDetailAccount) ? "VALEUR ACTUELLE" : "SOLDE ACTUEL"}</span>
+              <Amount value={fmtEUR(savingsBalance + latentGain(savingsDetailAccount))} size="xl" />
             </Card>
+            {positionsByAccount.has(savingsDetailAccount) ? (
+              <PositionsCard positions={positionsByAccount.get(savingsDetailAccount)} cash={savingsBalance - positionsByAccount.get(savingsDetailAccount).reduce((s, p) => s + p.cost, 0)} />
+            ) : null}
+            {accounts.find((a) => a.name === savingsDetailAccount)?.bank_id === "trade-republic" ? (
+              <Button variant="secondary" block onClick={() => setShowTrImport(true)}>Importer un relevé Trade Republic</Button>
+            ) : null}
             {renderList(groupByDate(transactions.filter((t) => touchesAccount(t, savingsDetailAccount))), "Aucun mouvement pour ce livret.")}
           </div>
         ) : activeTab === "apercu" ? (
@@ -999,7 +1034,7 @@ function ExpensesApp({ session }) {
                       <SavingsCard
                         key={acc.id}
                         name={acc.name}
-                        balance={fmtEUR(accountBalance(acc.name))}
+                        balance={fmtEUR(accountBalance(acc.name) + latentGain(acc.name))}
                         bankId={acc.bank_id}
                         bankPresets={BANK_PRESETS}
                         onClick={() => setSavingsDetailAccount(acc.name)}
@@ -1218,7 +1253,7 @@ function ExpensesApp({ session }) {
             categories={categories} coreAccounts={coreAccounts} savingsAccounts={savingsAccounts} accountNames={accountNames}
             onDeleteCategory={deleteCategory} onAddCategory={addCategory} onRenameCategory={renameCategory}
             newCatName={newCatName} setNewCatName={setNewCatName}
-            onAddAccount={addAccount} onDeleteAccount={deleteAccount} onRenameAccount={renameAccount} onChangeAccountBank={updateAccountBankHandler}
+            onAddAccount={addAccount} onDeleteAccount={deleteAccount} onRenameAccount={renameAccount} onChangeAccountBank={updateAccountBankHandler} onChangeAccountCore={updateAccountCoreHandler} onOpenTradeRepublicImport={() => setShowTrImport(true)}
             newAccName={newAccName} setNewAccName={setNewAccName}
             themeMode={themeMode} onToggleTheme={toggleThemeMode}
             defaultPayment={defaultPayment} defaultAccount={defaultAccount}
@@ -1238,7 +1273,7 @@ function ExpensesApp({ session }) {
 
       <TabBar
         value={activeTab}
-        onChange={(v) => { haptic("light"); setActiveTab(v); setView("dashboard"); setSavingsDetailAccount(null); }}
+        onChange={(v) => { haptic("light"); setActiveTab(v); setView("dashboard"); setSavingsDetailAccount(null); setShowTrImport(false); }}
         items={[
           { value: "apercu", label: "Accueil", Icon: HomeIcon },
           { value: "activite", label: "Activité", Icon: List },

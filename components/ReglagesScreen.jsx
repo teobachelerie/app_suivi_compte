@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Sun, Moon, ChevronRight, LogOut, Key, Trash2, Copy, Check, Download, Upload, Tag, FileDown, Wallet, Zap, User, SlidersHorizontal, Award, X, GraduationCap } from "lucide-react";
+import { Sun, Moon, ChevronRight, LogOut, Key, Trash2, Copy, Check, Download, Upload, Tag, FileDown, Wallet, Zap, User, SlidersHorizontal, Award, X, GraduationCap, TrendingUp } from "lucide-react";
 import { Card, Divider, Switch } from "./ui/Primitives";
 import { ListRow, ManagedRow, AddRow } from "./ui/ListRow";
 import { BottomSheet, useSheetClose } from "./ui/BottomSheet";
@@ -259,7 +259,7 @@ function MenuRow({ Icon, title, subtitle, onClick, mkRef }) {
 
 export function ReglagesScreen(props) {
   const {
-    categories, coreAccounts, savingsAccounts, accountNames,
+    categories, coreAccounts, savingsAccounts, accountNames, onChangeAccountCore, onOpenTradeRepublicImport,
     onDeleteCategory, onAddCategory, onRenameCategory, newCatName, setNewCatName,
     onAddAccount, onDeleteAccount, onRenameAccount, onChangeAccountBank, newAccName, setNewAccName,
     themeMode, onToggleTheme,
@@ -555,6 +555,18 @@ export function ReglagesScreen(props) {
               </div>
               <input ref={importInputRef} type="file" accept="application/json,.json" onChange={handleImportFile} style={{ display: "none" }} />
               <Card padding="md" style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+                {onOpenTradeRepublicImport ? (
+                  <>
+                    <ListRow
+                      Icon={TrendingUp}
+                      title="Relevé Trade Republic"
+                      subtitle="Fichier CSV : opérations, ETF et actions"
+                      onClick={onOpenTradeRepublicImport}
+                      trailing={<ChevronRight size={16} color="var(--grey-3)" />}
+                    />
+                    <Divider />
+                  </>
+                ) : null}
                 <ListRow
                   Icon={Upload}
                   title={importing ? "Import en cours…" : "Importer un fichier JSON"}
@@ -693,6 +705,20 @@ export function ReglagesScreen(props) {
 
         {bankSheetFor && (
           <BottomSheet title={`Banque · ${bankSheetFor.name}`} onClose={() => setBankSheetFor(null)}>
+            {/* Un compte créé du mauvais côté (ou que la migration 019 n'a pas reconnu, son nom
+                différant d'une majuscule) doit pouvoir changer de rangée sans être recréé. */}
+            {onChangeAccountCore ? (
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "4px 0 var(--space-4)", marginBottom: "var(--space-3)", borderBottom: "1px solid var(--border-token)" }}>
+                <span style={{ display: "flex", flexDirection: "column" }}>
+                  <span style={{ font: "500 16px var(--font-core)", color: "var(--text-primary)" }}>Compte principal</span>
+                  <span style={{ font: "400 13px var(--font-core)", color: "var(--text-tertiary)" }}>Carte de l'accueil, sinon rangé dans Épargne</span>
+                </span>
+                <Switch
+                  checked={coreAccounts.some((a) => a.id === bankSheetFor.id)}
+                  onChange={(v) => onChangeAccountCore(bankSheetFor.id, v)}
+                />
+              </label>
+            ) : null}
             <BankOptions
               value={bankSheetFor.bank_id || null}
               onSelect={(id) => onChangeAccountBank(bankSheetFor.id, id)}
